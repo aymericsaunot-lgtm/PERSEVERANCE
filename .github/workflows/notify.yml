@@ -5,6 +5,8 @@ name: Notifications
 # and then starts the next run itself. The half-hourly schedule only restarts the chain if it
 # ever breaks; while a run is on duty, it stops after a few seconds.
 # The same loop runs the arXiv watch once a day.
+# Each handover also re-enables this workflow through the API, so the 60-day inactivity
+# rule never switches it off.
 on:
   schedule:
     - cron: "7,37 * * * *"
@@ -57,4 +59,8 @@ jobs:
         if: always() && !cancelled()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run notify.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f handover=1
+        run: |
+          # Keepalive: GitHub disables scheduled workflows after 60 days without repository
+          # activity. Re-enabling through the API resets that clock, with no commit needed.
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/notify.yml/enable" || echo "Keepalive call failed, continuing."
+          gh workflow run notify.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f handover=1

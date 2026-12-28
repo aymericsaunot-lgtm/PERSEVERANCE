@@ -595,6 +595,11 @@ def main():
                 run_user(ref, now, key, subject, args.dry_run, label=f"account {n}", report=first, db=db)
             except Exception as e:  # one account must not stop the others; no message text in a public log
                 print(f"::warning::account {n}: {type(e).__name__}" + (f": {e}" if args.dry_run else ""))
+            try:  # Reconnaissance, the concept-a-day app; it can never stop the messages above
+                import recon
+                recon.run_user(ref, now, key, subject, args.dry_run, label=f"account {n}")
+            except Exception as e:
+                print(f"::warning::account {n}, recon: {type(e).__name__}")
         if not args.dry_run:
             arxiv_daily(db, now, state)
         first = False

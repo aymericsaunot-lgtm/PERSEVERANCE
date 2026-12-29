@@ -2,7 +2,7 @@
 
 Called for every account by the loop in notify.py. The app keeps, under users/<uid>:
   recon_meta/settings  daily, at, evening, eveningAt, tz, testAt
-  recon_meta/state     title and hook of the next concept, last (day of the last reading)
+  recon_meta/state     title and hook of the next concept, last (day of the last reading), lang
   recon                one document per concept, "due" being its next recall day
   recon_devices        the phones that turned notifications on
 server/recon remembers what went out, so nothing is sent twice.
@@ -17,6 +17,14 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 WINDOW_MIN = 3 * 60  # a late run may still send this long after the chosen time
+
+
+TEXT = {
+    "en": {"test": "The server can reach this phone.", "recall": "Time to recall", "unlit": "Today's match is still unlit", "about": "{}, about 3 minutes.",
+           "count": lambda n: f"{n} question{'' if n == 1 else 's'} to recall."},
+    "fr": {"test": "Le serveur arrive bien à joindre ce téléphone.", "recall": "C\u2019est l\u2019heure de réviser", "unlit": "L\u2019allumette du jour attend toujours", "about": "{}, environ 3 minutes.",
+           "count": lambda n: f"{n} question{'' if n == 1 else 's'} à revoir."},
+}
 
 
 def due_now(local, hhmm, default):
@@ -34,18 +42,19 @@ def plan(now_utc, settings, state, log, count_due):
     local = now_utc.astimezone(tz)
     today = local.date().isoformat()
     title, read = state.get("title") or "", state.get("last") == today
+    text = TEXT.get(state.get("lang"), TEXT["en"])
     out = []
     if settings.get("testAt") and settings["testAt"] != log.get("test"):
-        out.append(("test", settings["testAt"], "Reconnaissance", "The server can reach this phone.", "./#settings"))
+        out.append(("test", settings["testAt"], "Reconnaissance", text["test"], "./#settings"))
     if settings.get("daily", True) and log.get("daily") != today and due_now(local, settings.get("at"), "09:00"):
         n = count_due(today)
-        recall = f"{n} question{'' if n == 1 else 's'} to recall." if n else ""
+        recall = text["count"](n) if n else ""
         if title and not read:
             out.append(("daily", today, title, " ".join(x for x in (state.get("hook"), recall) if x), "./#today"))
         elif n:
-            out.append(("daily", today, "Time to recall", recall, "./#recall"))
+            out.append(("daily", today, text["recall"], recall, "./#recall"))
     if settings.get("evening") and title and not read and log.get("evening") != today and due_now(local, settings.get("eveningAt"), "20:30"):
-        out.append(("evening", today, "Today's match is still unlit", f"{title}, about 3 minutes.", "./#today"))
+        out.append(("evening", today, text["unlit"], text["about"].format(title), "./#today"))
     return out
 
 
@@ -106,6 +115,11 @@ def self_test():
     assert go("2026-12-29T09:02", st={}) == []
     assert [m[0] for m in go("2026-12-29T15:00", {**s, "testAt": 5})] == ["test"] and go("2026-12-29T15:00", {**s, "testAt": 5}, log={"test": 5}) == []
     assert go("2026-07-01T09:02", {"tz": "nope", "at": "xx"})[0][0] == "daily"
+    fr = {**st, "title": "L'effet d'ancrage", "hook": "Un nombre vous déplace.", "lang": "fr"}
+    assert go("2026-12-29T09:02", st=fr, n=2) == [("daily", "L'effet d'ancrage", "Un nombre vous déplace. 2 questions à revoir.")]
+    assert go("2026-12-28T09:02", st=fr, n=1) == [("daily", "C\u2019est l\u2019heure de réviser", "1 question à revoir.")]
+    assert go("2026-12-29T20:31", ev, st=fr)[0][2] == "L'effet d'ancrage, environ 3 minutes."
+    assert go("2026-12-29T09:02", st={**st, "lang": "xx"}) == go("2026-12-29T09:02")
     print("recon self-test passed")
 
 
